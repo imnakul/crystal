@@ -25,13 +25,15 @@ Push-Location (Split-Path -Parent $PSScriptRoot)
 try {
     # Git Bash must win over the legacy WSL bash.exe launcher. Keep usr/bin
     # off the Windows PATH so MSVC never selects Git's unrelated link.exe.
-    $git = (Get-Command git.exe -CommandType Application).Source
-    $gitBin = Join-Path (Split-Path -Parent (Split-Path -Parent $git)) 'bin'
-    if (-not (Test-Path -LiteralPath (Join-Path $gitBin 'bash.exe'))) {
+    $gitBin = Get-Command git.exe -CommandType Application |
+        ForEach-Object { Join-Path (Split-Path -Parent (Split-Path -Parent $_.Source)) 'bin' } |
+        Where-Object { Test-Path -LiteralPath (Join-Path $_ 'bash.exe') } |
+        Select-Object -First 1
+    if (-not $gitBin) {
         throw 'Add the cmd directory of Git for Windows to PATH.'
     }
     $env:Path = "$gitBin;$previousPath"
-    $node = (Get-Command node.exe -CommandType Application).Source
+    $node = (Get-Command node.exe -CommandType Application | Select-Object -First 1).Source
     $pnpm = (Get-Command pnpm.cmd, pnpm.exe -CommandType Application -ErrorAction SilentlyContinue |
         Select-Object -First 1).Source
     if (-not $pnpm) { throw 'Install the pnpm version pinned in package.json.' }

@@ -6,6 +6,8 @@ upstream) or **Fork only**.
 
 ## 2026-12-29
 
+- **Upstreamable** · `scripts/windows-native.ps1` no longer fails when Node or Git is on `PATH` more than
+  once; it uses the first Node, and the first Git that ships `bash.exe`.
 - **Fork only** · Added a GitHub Actions workflow that builds an unsigned Windows x64 installer
   from the `windows` branch (`.github/workflows/fork-windows-build.yml`).
 - **Fork only** · Added this changelog, and the fork rules in `.oneagent/instructions.md`

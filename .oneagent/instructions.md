@@ -36,3 +36,10 @@ Every package's README is its architecture rule, loaded automatically for files 
 - `@repo/product` layers: hooks (`core/hooks/`, wrap stores) → compounds (UI structure only, zero domain logic, `{ state, actions, meta }` context) → templates (layouts). Components never import stores directly.
 - React 19: `use()` for context, ref as a prop.
 - Don't add `Object.freeze` by default: `readonly` types already express immutability. Use it only when there is genuinely no other way to protect shared runtime state.
+
+## This fork
+
+- **Changelog.** Every commit updates `CHANGELOG-FORK.md` in the same commit. Before every push, check that it covers all commits being pushed.
+- **Branches.** `main` only mirrors `upstream/main`; never commit to it. Fork work happens on `windows`. Bring upstream in by merging `upstream/main`, never by rewriting pushed history.
+- **Stay upstream friendly.** Prefer new files over editing upstream's, keep unavoidable edits small, and don't reformat, rename or move upstream code. Name fork-only files with `fork`.
+- **Separate commits.** Never mix a change upstream could take with a fork-only one. To offer one upstream, branch from `upstream/main` and cherry-pick it without `CHANGELOG-FORK.md`. Open an upstream pull request only when asked.

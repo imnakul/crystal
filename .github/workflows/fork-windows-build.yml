@@ -1,0 +1,143 @@
+name: fork windows build
+
+# Fork only: builds an unsigned Windows x64 installer from the `windows` branch
+# through upstream's own entry point (scripts/windows-native.ps1). It is a new
+# file so that merging upstream never conflicts with it.
+#
+# The WebAssembly renderer is built on Linux and handed over, because its
+# compiler does not run on the Windows host.
+
+on:
+  push:
+    branches: [windows]
+    paths-ignore: ['**/*.md', '**/*.mdx']
+  workflow_dispatch:
+
+concurrency:
+  group: fork-windows-build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  EMSDK_VERSION: 6.0.1
+
+jobs:
+  wasm:
+    if: github.repository != 'crystal-inc/crystal'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout crystal
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: false
+
+      # Caches the exported handoff, not dist: exporting again needs emcc.
+      - name: Restore the WASM handoff
+        id: cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: wasm-handoff
+          key: fork-wasm-handoff-${{ env.EMSDK_VERSION }}-${{ hashFiles('packages/render-core/src/**', 'packages/render-core/vendor/**', 'packages/render-core/build.rs', 'packages/render-core/Cargo.toml', 'packages/render-core/Cargo.lock', 'packages/render-core/rust-toolchain.toml', 'packages/render-core/scripts/*.sh', 'scripts/windows-wasm.mjs') }}
+
+      - name: Install emsdk
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 --branch "$EMSDK_VERSION" https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+          "$RUNNER_TEMP/emsdk/emsdk" install "$EMSDK_VERSION"
+          "$RUNNER_TEMP/emsdk/emsdk" activate "$EMSDK_VERSION"
+          echo "EMSDK=$RUNNER_TEMP/emsdk" >> "$GITHUB_ENV"
+
+      - name: Build and export the WASM renderer
+        if: steps.cache.outputs.cache-hit != 'true'
+        # build-wasm.sh rebuilds std for emscripten, which needs rust-src.
+        working-directory: packages/render-core
+        run: |
+          rustup target add wasm32-unknown-emscripten
+          rustup component add rust-src
+          node ../../scripts/windows-wasm.mjs --export "$GITHUB_WORKSPACE/wasm-handoff"
+
+      - name: Hand the build to the Windows job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wasm-handoff
+          path: wasm-handoff
+          if-no-files-found: error
+          retention-days: 3
+
+  installer:
+    needs: wasm
+    runs-on: windows-2022
+    timeout-minutes: 120
+    env:
+      TAURI_CLI_VERSION: 2.13.1
+      TAURI_CLI_SHA256: b4ecddd30c3150e0c9ca829a2b65d8c56e03adfb94bb9bb2437cafb2c0b32f3c
+    steps:
+      # The WASM handoff is checked against source bytes, so line endings must
+      # match the Linux checkout.
+      - name: Keep source bytes unchanged
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
+
+      - name: Checkout crystal
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+
+      - name: Install Rust
+        shell: pwsh
+        run: |
+          $toolchain = Get-Content -Raw apps/native/rust-toolchain.toml
+          if ($toolchain -notmatch 'channel\s*=\s*"([^"]+)"') { throw 'Missing Rust channel.' }
+          rustup toolchain install "$($Matches[1])-x86_64-pc-windows-msvc" --profile minimal
+          if ($LASTEXITCODE -ne 0) { throw 'Rust install failed.' }
+
+      - name: Install the Tauri CLI
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'cargo-tauri.zip'
+          Invoke-WebRequest "https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v$env:TAURI_CLI_VERSION/cargo-tauri-x86_64-pc-windows-msvc.zip" -OutFile $zip
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $env:TAURI_CLI_SHA256) { throw 'Tauri CLI checksum mismatch.' }
+          Expand-Archive $zip -DestinationPath (Join-Path $env:USERPROFILE '.cargo/bin') -Force
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: apps/native/src-tauri
+          cache-on-failure: true
+
+      - name: Download the WASM handoff
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: wasm-handoff
+          path: ${{ runner.temp }}/wasm-handoff
+
+      - name: Install dependencies
+        shell: pwsh
+        run: ./scripts/windows-native.ps1 -Mode Bootstrap -WasmDirectory "$env:RUNNER_TEMP/wasm-handoff"
+
+      - name: Build the installer
+        shell: pwsh
+        run: ./scripts/windows-native.ps1 -Mode Package -WasmDirectory "$env:RUNNER_TEMP/wasm-handoff"
+
+      - name: Upload the installer
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: crystal-windows-x64-unsigned
+          path: apps/native/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
+          if-no-files-found: error
+          retention-days: 14

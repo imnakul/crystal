@@ -89,6 +89,11 @@ jobs:
           persist-credentials: false
           submodules: false
 
+      # apps/server links into the private server repository. Windows checks the
+      # link out as a text file, which pnpm rejects; a missing folder is fine.
+      - name: Drop the private server link
+        run: Remove-Item apps/server
+
       - name: Setup pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 

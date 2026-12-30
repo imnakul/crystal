@@ -4,6 +4,11 @@ What this fork changes compared with [crystal-inc/crystal](https://github.com/cr
 Upstream's own changes are not listed. Mark each entry **Upstreamable** (could be offered to
 upstream) or **Fork only**.
 
+## 2026-12-30
+
+- **Fork only** · The Windows build removes the `apps/server` link to Crystal's private server before
+  installing dependencies, because `pnpm` rejects the text file Windows checks out in its place.
+
 ## 2026-12-29
 
 - **Upstreamable** · `scripts/windows-native.ps1` no longer fails when Node or Git is on `PATH` more than
